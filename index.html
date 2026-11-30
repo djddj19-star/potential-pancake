@@ -1863,6 +1863,98 @@ pre.reporttext {
 
 #toast.on { opacity: 1; }
 
+/* ---------------------------------------------------------------- 이어쓰기 */
+.hhandoff {
+  flex: none;
+  margin-right: 2px;
+  border: 1px solid rgba(58, 103, 145, 0.6);
+  background: var(--navy-soft);
+  border-radius: 8px;
+  color: var(--on-navy);
+  font-size: 11.5px;
+  font-weight: 600;
+  font-family: inherit;
+  padding: 7px 8px;
+  white-space: nowrap;
+}
+
+.hsec {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 12px 0 6px;
+}
+
+.hsec b { font-size: 13px; font-weight: 700; color: var(--navy); }
+
+.hsec span { font-size: 10px; color: var(--muted); }
+
+.hchips { display: flex; gap: 6px; }
+
+.hchip {
+  flex: 1 1 0;
+  height: 34px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--field);
+  color: var(--soft);
+  font-size: 12px;
+  font-family: inherit;
+}
+
+.hchip.on {
+  background: #E8F2FC;
+  border-color: rgba(21, 101, 192, 0.5);
+  color: var(--blue);
+  font-weight: 700;
+}
+
+.hnote { margin: 5px 0 0; font-size: 10px; color: var(--muted); }
+
+textarea.hcode {
+  display: block;
+  width: 100%;
+  min-height: 62px;
+  max-height: 26vh;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--field);
+  padding: 8px 10px;
+  font-size: 16px;
+  line-height: 1.3;
+  color: var(--text-dark);
+  font-family: inherit;
+  resize: vertical;
+  outline: none;
+}
+
+textarea.hcode:focus { border-color: var(--blue); }
+
+.hprev {
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--field);
+}
+
+.hprev .hcount { font-size: 12.5px; font-weight: 700; color: var(--blue); }
+
+.hprev .hsrc { margin-top: 2px; font-size: 10px; color: var(--muted); }
+
+.hmode {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 0 0;
+}
+
+.hmode input { margin: 3px 0 0; width: 16px; height: 16px; accent-color: var(--blue); }
+
+.hmode b { display: block; font-size: 12.5px; font-weight: 700; color: var(--text-dark); }
+
+.hmode span { display: block; font-size: 10px; color: var(--muted); }
+
 </style>
 </head>
 <body>
@@ -1874,6 +1966,7 @@ pre.reporttext {
         <div class="hname">선박 현황 종합</div>
         <div class="hsub">9해안감시기동대대 · 보고문 자동 작성</div>
       </div>
+      <button id="handoffBtn" class="hhandoff" type="button">⇄ 이어쓰기</button>
       <button id="resetBtn" class="hreset" type="button">초기화</button>
     </div>
     <div class="tabs" role="tablist">
@@ -2839,17 +2932,23 @@ pre.reporttext {
   }
 
   /** 저장 형식은 앱(SharedPreferences)과 같다 — R/S 목록은 `rs` 키로 나간다. */
-  function summaryToJson(f) {
+  function summaryToObj(f) {
     var o = clone(f);
     o.rs = o.rsList;
     delete o.rsList;
-    return JSON.stringify(o);
+    return o;
   }
+
+  function summaryToJson(f) { return JSON.stringify(summaryToObj(f)); }
 
   function summaryFromJson(text) {
     var o;
     try { o = JSON.parse(text); } catch (e) { return defaultSummary(); }
     if (!o || typeof o !== 'object') return defaultSummary();
+    return summaryFromObj(o);
+  }
+
+  function summaryFromObj(o) {
     var base = defaultSummary();
     var platoonArr = optArray(o, 'platoons');
     var stationArr = optArray(o, 'stations');
@@ -2897,40 +2996,85 @@ pre.reporttext {
     ];
   }
 
-  function situationToJson(s) { return JSON.stringify({ reports: s.reports, selected: s.selected, labels: s.labelsOn }); }
+  /**
+   * 보고 목록 저장 형식도 앱과 같다 — 앱은 `minute`·`speed`·`course` 키로 쓴다.
+   * (예전 웹판이 쓰던 `minuteOfDay`·`speedKts`·`courseDeg` 도 함께 읽는다.)
+   */
+  function situationToObj(s) {
+    return {
+      reports: s.reports.map(function (r) {
+        return {
+          id: r.id,
+          track: r.track,
+          time: r.time,
+          minute: r.minuteOfDay,
+          mgrs: r.mgrs,
+          lat: r.lat,
+          lon: r.lon,
+          speed: r.speedKts,
+          course: r.courseDeg,
+          pixels: r.pixels,
+          appearance: r.appearance
+        };
+      }),
+      selected: s.selected,
+      labels: s.labelsOn
+    };
+  }
+
+  function situationToJson(s) { return JSON.stringify(situationToObj(s)); }
+
+  function optNum(o, key, fallback) {
+    var v = o[key];
+    if (typeof v === 'number' && isFinite(v)) return v;
+    if (typeof v === 'string' && v.trim() !== '' && isFinite(parseFloat(v))) return parseFloat(v);
+    return fallback;
+  }
+
+  function situationFromReport(r) {
+    return {
+      id: optInt(r, 'id', 0),
+      track: optString(r, 'track', '미상'),
+      time: optString(r, 'time', ''),
+      minuteOfDay: optInt(r, 'minute', optInt(r, 'minuteOfDay', -1)),
+      mgrs: optString(r, 'mgrs', ''),
+      lat: optNum(r, 'lat', 0),
+      lon: optNum(r, 'lon', 0),
+      speedKts: optNum(r, 'speed', optNum(r, 'speedKts', 0)),
+      courseDeg: optNum(r, 'course', optNum(r, 'courseDeg', -1)),
+      pixels: optString(r, 'pixels', ''),
+      appearance: optString(r, 'appearance', '-')
+    };
+  }
 
   function situationFromJson(text) {
     var o;
     try { o = JSON.parse(text); } catch (e) { return defaultSituation(); }
     if (!o || typeof o !== 'object') return defaultSituation();
+    return situationFromObj(o);
+  }
+
+  function situationFromObj(o) {
     var arr = optArray(o, 'reports');
     return {
-      reports: arr === null ? [] : arr.map(function (r) {
-        return {
-          id: optInt(r, 'id', 0),
-          track: optString(r, 'track', '미상'),
-          time: optString(r, 'time', ''),
-          minuteOfDay: optInt(r, 'minute', -1),
-          mgrs: optString(r, 'mgrs', ''),
-          lat: typeof r.lat === 'number' ? r.lat : parseFloat(r.lat) || 0,
-          lon: typeof r.lon === 'number' ? r.lon : parseFloat(r.lon) || 0,
-          speedKts: typeof r.speed === 'number' ? r.speed : parseFloat(r.speed) || 0,
-          courseDeg: typeof r.course === 'number' ? r.course : parseFloat(r.course) || 0,
-          pixels: optString(r, 'pixels', ''),
-          appearance: optString(r, 'appearance', '-')
-        };
-      }),
+      reports: arr === null ? [] : arr.map(situationFromReport),
       selected: optString(o, 'selected', ''),
       labelsOn: optBool(o, 'labels', true)
     };
   }
 
-  function statusToJson(s) { return JSON.stringify(s); }
+  function statusToObj(s) { return clone(s); }
+
+  function statusToJson(s) { return JSON.stringify(statusToObj(s)); }
 
   function statusFromJson(text) {
     var o;
     try { o = JSON.parse(text); } catch (e) { return defaultStatus(); }
     if (!o || typeof o !== 'object') return defaultStatus();
+    return statusFromObj(o);
+  }
+
+  function statusFromObj(o) {
     var base = defaultStatus();
     var platoonArr = optArray(o, 'platoons');
     var stationArr = optArray(o, 'stations');
@@ -3127,10 +3271,16 @@ pre.reporttext {
     clearSituation: clearSituation,
     pathLengthM: pathLengthM,
     summaryToJson: summaryToJson,
-    summaryFromJson: summaryFromJson,
+    summaryToObj: summaryToObj,
+    summaryFromObj: summaryFromObj,
     statusToJson: statusToJson,
-    statusFromJson: statusFromJson,
+    statusToObj: statusToObj,
+    statusFromObj: statusFromObj,
     situationToJson: situationToJson,
+    situationToObj: situationToObj,
+    situationFromObj: situationFromObj,
+    summaryFromJson: summaryFromJson,
+    statusFromJson: statusFromJson,
     situationFromJson: situationFromJson,
     metersPerPx: metersPerPx,
     scaleBar: scaleBar,
@@ -3148,6 +3298,712 @@ pre.reporttext {
 
   global.ShipCore = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+
+</script>
+<script>
+/* ============================================================================
+   이어쓰기(내보내기/불러오기) — 안드로이드 앱 `data/Handoff.kt` 와 같은 형식.
+
+   [선박현황이어쓰기:v1] + Base64Url(GZIP(UTF-8 JSON))
+
+   iOS Safari 는 CompressionStream 이 없는 버전도 있으므로 gzip 압축·해제를
+   순수 JS 로 내장한다. 압축은 고정 허프만(fixed Huffman) deflate, 해제는
+   저장/고정/동적 허프만 블록을 모두 읽는다(앱의 GZIPOutputStream 출력 포함).
+   Node 의 zlib·자바 GZIPOutputStream 결과로 시험한다.
+   ========================================================================== */
+(function (global) {
+  'use strict';
+
+  var HANDOFF_PREFIX = '[선박현황이어쓰기:v1]';
+  var HANDOFF_FORMAT = 'ship-handoff';
+  var HANDOFF_VERSION = 1;
+
+  /* ------------------------------------------------------------------ UTF-8 */
+  function utf8Encode(text) {
+    if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(text);
+    var out = [], i, c;
+    for (i = 0; i < text.length; i++) {
+      c = text.charCodeAt(i);
+      if (c < 0x80) out.push(c);
+      else if (c < 0x800) out.push(0xC0 | (c >> 6), 0x80 | (c & 63));
+      else if (c >= 0xD800 && c <= 0xDBFF && i + 1 < text.length) {
+        var low = text.charCodeAt(i + 1);
+        var cp = 0x10000 + ((c - 0xD800) << 10) + (low - 0xDC00);
+        out.push(0xF0 | (cp >> 18), 0x80 | ((cp >> 12) & 63), 0x80 | ((cp >> 6) & 63), 0x80 | (cp & 63));
+        i++;
+      } else out.push(0xE0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+    }
+    return new Uint8Array(out);
+  }
+
+  function utf8Decode(bytes) {
+    if (typeof TextDecoder !== 'undefined') return new TextDecoder('utf-8').decode(bytes);
+    var s = '', i = 0, c, c2, c3;
+    while (i < bytes.length) {
+      c = bytes[i++];
+      if (c < 0x80) s += String.fromCharCode(c);
+      else if (c < 0xE0) { c2 = bytes[i++]; s += String.fromCharCode(((c & 31) << 6) | (c2 & 63)); }
+      else if (c < 0xF0) {
+        c2 = bytes[i++]; c3 = bytes[i++];
+        s += String.fromCharCode(((c & 15) << 12) | ((c2 & 63) << 6) | (c3 & 63));
+      } else {
+        c2 = bytes[i++]; c3 = bytes[i++]; var c4 = bytes[i++];
+        var cp = ((c & 7) << 18) | ((c2 & 63) << 12) | ((c3 & 63) << 6) | (c4 & 63);
+        cp -= 0x10000;
+        s += String.fromCharCode(0xD800 + (cp >> 10), 0xDC00 + (cp & 1023));
+      }
+    }
+    return s;
+  }
+
+  /* --------------------------------------------------------------- Base64Url */
+  var B64URL = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+
+  function base64UrlEncode(bytes) {
+    var out = '', i = 0, n, rest;
+    for (; i + 2 < bytes.length; i += 3) {
+      n = (bytes[i] << 16) | (bytes[i + 1] << 8) | bytes[i + 2];
+      out += B64URL[(n >> 18) & 63] + B64URL[(n >> 12) & 63] + B64URL[(n >> 6) & 63] + B64URL[n & 63];
+    }
+    rest = bytes.length - i;
+    if (rest === 1) {
+      n = bytes[i] << 16;
+      out += B64URL[(n >> 18) & 63] + B64URL[(n >> 12) & 63];
+    } else if (rest === 2) {
+      n = (bytes[i] << 16) | (bytes[i + 1] << 8);
+      out += B64URL[(n >> 18) & 63] + B64URL[(n >> 12) & 63] + B64URL[(n >> 6) & 63];
+    }
+    return out;
+  }
+
+  function base64UrlDecode(text) {
+    var s = String(text).replace(/\s+/g, '').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    var out = [], buf = 0, bits = 0, i, idx;
+    for (i = 0; i < s.length; i++) {
+      idx = B64URL.indexOf(s.charAt(i));
+      if (idx < 0) return null;
+      buf = (buf << 6) | idx;
+      bits += 6;
+      if (bits >= 8) { bits -= 8; out.push((buf >> bits) & 0xFF); }
+    }
+    return new Uint8Array(out);
+  }
+
+  /* ------------------------------------------------------------------- CRC32 */
+  var CRC_TABLE = (function () {
+    var t = [], n, c, k;
+    for (n = 0; n < 256; n++) {
+      c = n;
+      for (k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      t[n] = c >>> 0;
+    }
+    return t;
+  })();
+
+  function crc32(bytes) {
+    var c = 0xFFFFFFFF, i;
+    for (i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+
+  /* ------------------------------------------------------------ deflate(고정) */
+  var LEN_BASE = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59,
+    67, 83, 99, 115, 131, 163, 195, 227, 258];
+  var LEN_EXTRA = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3,
+    4, 4, 4, 4, 5, 5, 5, 5, 0];
+  var DIST_BASE = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513,
+    769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577];
+  var DIST_EXTRA = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10,
+    11, 11, 12, 12, 13, 13];
+
+  function BitWriter() { this.buf = []; this.acc = 0; this.n = 0; }
+  BitWriter.prototype.write = function (value, count) {
+    for (var i = 0; i < count; i++) {
+      this.acc |= ((value >>> i) & 1) << this.n;
+      if (++this.n === 8) { this.buf.push(this.acc); this.acc = 0; this.n = 0; }
+    }
+  };
+  BitWriter.prototype.finish = function () {
+    if (this.n > 0) { this.buf.push(this.acc); this.acc = 0; this.n = 0; }
+    return new Uint8Array(this.buf);
+  };
+
+  /** 허프만 부호는 MSB 부터, 비트는 LSB 부터 채우므로 뒤집어 쓴다. */
+  function writeCode(w, code, count) {
+    var rev = 0;
+    for (var i = 0; i < count; i++) rev = (rev << 1) | ((code >>> i) & 1);
+    w.write(rev, count);
+  }
+
+  function emitLiteral(w, sym) {
+    if (sym <= 143) writeCode(w, 0x30 + sym, 8);
+    else if (sym <= 255) writeCode(w, 0x190 + (sym - 144), 9);
+    else if (sym <= 279) writeCode(w, sym - 256, 7);
+    else writeCode(w, 0xC0 + (sym - 280), 8);
+  }
+
+  function emitLength(w, len) {
+    var k = 0;
+    while (k < LEN_BASE.length - 1 && LEN_BASE[k + 1] <= len) k++;
+    emitLiteral(w, 257 + k);
+    if (LEN_EXTRA[k]) w.write(len - LEN_BASE[k], LEN_EXTRA[k]);
+  }
+
+  function emitDistance(w, dist) {
+    var k = 0;
+    while (k < DIST_BASE.length - 1 && DIST_BASE[k + 1] <= dist) k++;
+    writeCode(w, k, 5);
+    if (DIST_EXTRA[k]) w.write(dist - DIST_BASE[k], DIST_EXTRA[k]);
+  }
+
+  function deflateFixed(data) {
+    var n = data.length;
+    var w = new BitWriter();
+    w.write(1, 1); // BFINAL
+    w.write(1, 2); // BTYPE = 01 (고정 허프만)
+
+    var head = new Int32Array(1 << 16);
+    for (var h = 0; h < head.length; h++) head[h] = -1;
+    var prev = new Int32Array(n);
+    var MAX_CHAIN = 96;
+    var i = 0;
+
+    function hashAt(p) { return ((data[p] << 10) ^ (data[p + 1] << 5) ^ data[p + 2]) & 0xFFFF; }
+
+    while (i < n) {
+      var bestLen = 0, bestDist = 0;
+      if (i + 2 < n) {
+        var cand = head[hashAt(i)];
+        var chain = 0;
+        var limit = Math.min(258, n - i);
+        while (cand >= 0 && chain < MAX_CHAIN) {
+          var dist = i - cand;
+          if (dist > 32768) break;
+          var len = 0;
+          while (len < limit && data[cand + len] === data[i + len]) len++;
+          if (len > bestLen) {
+            bestLen = len;
+            bestDist = dist;
+            if (len === limit) break;
+          }
+          cand = prev[cand];
+          chain++;
+        }
+      }
+      if (i + 2 < n) {
+        var hh = hashAt(i);
+        prev[i] = head[hh];
+        head[hh] = i;
+      }
+      if (bestLen >= 3) {
+        emitLength(w, bestLen);
+        emitDistance(w, bestDist);
+        for (var k = 1; k < bestLen; k++) {
+          var p = i + k;
+          if (p + 2 < n) {
+            var hp = hashAt(p);
+            prev[p] = head[hp];
+            head[hp] = p;
+          }
+        }
+        i += bestLen;
+      } else {
+        emitLiteral(w, data[i]);
+        i++;
+      }
+    }
+    emitLiteral(w, 256); // 블록 끝
+    return w.finish();
+  }
+
+  /* ------------------------------------------------------------- gzip / gunzip */
+  function gzipBytes(bytes) {
+    var deflated = deflateFixed(bytes);
+    var out = new Uint8Array(10 + deflated.length + 8);
+    var header = [0x1F, 0x8B, 0x08, 0x00, 0, 0, 0, 0, 0x00, 0xFF];
+    for (var i = 0; i < 10; i++) out[i] = header[i];
+    out.set(deflated, 10);
+    var crc = crc32(bytes), size = bytes.length, p = 10 + deflated.length;
+    out[p] = crc & 255;
+    out[p + 1] = (crc >>> 8) & 255;
+    out[p + 2] = (crc >>> 16) & 255;
+    out[p + 3] = (crc >>> 24) & 255;
+    out[p + 4] = size & 255;
+    out[p + 5] = (size >>> 8) & 255;
+    out[p + 6] = (size >>> 16) & 255;
+    out[p + 7] = (size >>> 24) & 255;
+    return out;
+  }
+
+  function buildHuffman(lengths) {
+    var i, maxBits = 0;
+    for (i = 0; i < lengths.length; i++) if (lengths[i] > maxBits) maxBits = lengths[i];
+    var counts = new Array(maxBits + 1);
+    for (i = 0; i <= maxBits; i++) counts[i] = 0;
+    for (i = 0; i < lengths.length; i++) counts[lengths[i]]++;
+    counts[0] = 0;
+    var offs = new Array(maxBits + 1);
+    offs[0] = 0;
+    for (i = 1; i <= maxBits; i++) offs[i] = offs[i - 1] + counts[i - 1];
+    var symbols = new Array(lengths.length);
+    for (i = 0; i < lengths.length; i++) if (lengths[i]) symbols[offs[lengths[i]]++] = i;
+    return { counts: counts, symbols: symbols, maxBits: maxBits };
+  }
+
+  var FIXED_LIT = (function () {
+    var l = new Array(288), i;
+    for (i = 0; i < 144; i++) l[i] = 8;
+    for (i = 144; i < 256; i++) l[i] = 9;
+    for (i = 256; i < 280; i++) l[i] = 7;
+    for (i = 280; i < 288; i++) l[i] = 8;
+    return l;
+  })();
+  var FIXED_DIST = (function () {
+    var l = new Array(32), i;
+    for (i = 0; i < 32; i++) l[i] = 5;
+    return l;
+  })();
+  var FIXED_LIT_H = buildHuffman(FIXED_LIT);
+  var FIXED_DIST_H = buildHuffman(FIXED_DIST);
+
+  var CL_ORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+
+  function inflateRaw(data, start) {
+    var pos = start, acc = 0, nbits = 0;
+    var cap = Math.max(1024, data.length * 6);
+    var out = new Uint8Array(cap), outLen = 0;
+
+    function ensure(extra) {
+      if (outLen + extra <= cap) return;
+      while (outLen + extra > cap) cap *= 2;
+      var bigger = new Uint8Array(cap);
+      if (typeof bigger.set === 'function') bigger.set(out.subarray(0, outLen));
+      else for (var q = 0; q < outLen; q++) bigger[q] = out[q];
+      out = bigger;
+    }
+
+    function bits(count) {
+      while (nbits < count) {
+        if (pos >= data.length) throw new Error('데이터 끝');
+        acc |= data[pos++] << nbits;
+        nbits += 8;
+      }
+      var v = acc & ((1 << count) - 1);
+      acc >>>= count;
+      nbits -= count;
+      return v;
+    }
+
+    function decodeSymbol(table) {
+      var code = 0, first = 0, index = 0, len, count;
+      for (len = 1; len <= table.maxBits; len++) {
+        code |= bits(1);
+        count = table.counts[len];
+        if (code - first < count) return table.symbols[index + (code - first)];
+        index += count;
+        first = (first + count) << 1;
+        code <<= 1;
+      }
+      throw new Error('허프만 부호 오류');
+    }
+
+    var last = 0;
+    while (!last) {
+      last = bits(1);
+      var type = bits(2);
+      var litTable, distTable, i;
+      if (type === 0) {
+        acc = 0;
+        nbits = 0;
+        var len = data[pos] | (data[pos + 1] << 8);
+        var nlen = data[pos + 2] | (data[pos + 3] << 8);
+        pos += 4;
+        if ((len ^ 0xFFFF) !== nlen) throw new Error('저장 블록 길이 오류');
+        ensure(len);
+        out.set(data.subarray(pos, pos + len), outLen);
+        outLen += len;
+        pos += len;
+        continue;
+      } else if (type === 1) {
+        litTable = FIXED_LIT_H;
+        distTable = FIXED_DIST_H;
+      } else if (type === 2) {
+        var hlit = bits(5) + 257;
+        var hdist = bits(5) + 1;
+        var hclen = bits(4) + 4;
+        var clLen = new Array(19);
+        for (i = 0; i < 19; i++) clLen[i] = 0;
+        for (i = 0; i < hclen; i++) clLen[CL_ORDER[i]] = bits(3);
+        var clTable = buildHuffman(clLen);
+        var lengths = new Array(hlit + hdist);
+        var n = 0;
+        while (n < lengths.length) {
+          var sym = decodeSymbol(clTable);
+          if (sym < 16) lengths[n++] = sym;
+          else if (sym === 16) {
+            if (n === 0) throw new Error('길이 반복 오류');
+            var prevLen = lengths[n - 1];
+            var rep16 = 3 + bits(2);
+            while (rep16-- > 0 && n < lengths.length) lengths[n++] = prevLen;
+          } else if (sym === 17) {
+            var rep17 = 3 + bits(3);
+            while (rep17-- > 0 && n < lengths.length) lengths[n++] = 0;
+          } else if (sym === 18) {
+            var rep18 = 11 + bits(7);
+            while (rep18-- > 0 && n < lengths.length) lengths[n++] = 0;
+          } else throw new Error('길이 부호 오류');
+        }
+        litTable = buildHuffman(lengths.slice(0, hlit));
+        distTable = buildHuffman(lengths.slice(hlit));
+      } else {
+        throw new Error('블록 형식 오류');
+      }
+
+      for (;;) {
+        var s = decodeSymbol(litTable);
+        if (s < 256) {
+          ensure(1);
+          out[outLen++] = s;
+        } else if (s === 256) {
+          break;
+        } else {
+          var li = s - 257;
+          if (li >= LEN_BASE.length) throw new Error('길이 부호 범위 오류');
+          var length = LEN_BASE[li] + (LEN_EXTRA[li] ? bits(LEN_EXTRA[li]) : 0);
+          var ds = decodeSymbol(distTable);
+          if (ds >= DIST_BASE.length) throw new Error('거리 부호 범위 오류');
+          var distance = DIST_BASE[ds] + (DIST_EXTRA[ds] ? bits(DIST_EXTRA[ds]) : 0);
+          if (distance > outLen) throw new Error('거리 초과');
+          ensure(length);
+          for (var k = 0; k < length; k++) {
+            out[outLen] = out[outLen - distance];
+            outLen++;
+          }
+        }
+      }
+    }
+    return out.subarray(0, outLen);
+  }
+
+  /** gzip 스트림 → 원래 바이트. gzip 이 아니거나 손상되었으면 null. */
+  function gunzipBytes(data) {
+    if (!data || data.length < 18 || data[0] !== 0x1F || data[1] !== 0x8B || data[2] !== 8) return null;
+    var flg = data[3], p = 10;
+    if (flg & 4) { p += 2 + (data[p] | (data[p + 1] << 8)); }
+    if (flg & 8) { while (p < data.length && data[p] !== 0) p++; p++; }
+    if (flg & 16) { while (p < data.length && data[p] !== 0) p++; p++; }
+    if (flg & 2) p += 2;
+    try {
+      return inflateRaw(data, p);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  global.ShipHandoffBytes = {
+    gzip: gzipBytes,
+    gunzip: gunzipBytes,
+    utf8Encode: utf8Encode,
+    utf8Decode: utf8Decode,
+    base64UrlEncode: base64UrlEncode,
+    base64UrlDecode: base64UrlDecode,
+    inflateRaw: inflateRaw,
+    deflateFixed: deflateFixed
+  };
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+
+/* ---------------------------------------------------------------- 이어쓰기 로직 */
+(function (global) {
+  'use strict';
+
+  var C = global.ShipCore;
+  var B = global.ShipHandoffBytes;
+  var PREFIX = '[선박현황이어쓰기:v1]';
+  var FORMAT = 'ship-handoff';
+  var VERSION = 1;
+
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+
+  function nowIso(date) {
+    var d = date || new Date();
+    var off = -d.getTimezoneOffset();
+    var sign = off >= 0 ? '+' : '-';
+    var abs = Math.abs(off);
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) +
+      'T' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds()) +
+      sign + pad2(Math.floor(abs / 60)) + ':' + pad2(abs % 60);
+  }
+
+  /** {summary, status, situation, source, sourceVersion, createdAt} → envelope 객체 */
+  function envelope(data) {
+    var o = {
+      format: FORMAT,
+      version: VERSION,
+      createdAt: data.createdAt || nowIso(),
+      source: data.source || '',
+      sourceVersion: data.sourceVersion || '',
+      parts: []
+    };
+    if (data.summary) { o.summary = C.summaryToObj(data.summary); o.parts.push('summary'); }
+    if (data.status) { o.status = C.statusToObj(data.status); o.parts.push('status'); }
+    if (data.situation) { o.situation = C.situationToObj(data.situation); o.parts.push('situation'); }
+    return o;
+  }
+
+  function toJson(data, pretty) {
+    return JSON.stringify(envelope(data), null, pretty ? 2 : 0);
+  }
+
+  function code(data) {
+    var json = toJson(data, false);
+    return PREFIX + B.base64UrlEncode(B.gzip(B.utf8Encode(json)));
+  }
+
+  function fromObj(o) {
+    if (!o || typeof o !== 'object' || o.format !== FORMAT) {
+      return { error: '선박 현황 이어쓰기 파일이 아닙니다' };
+    }
+    var v = C.int(o.version);
+    if (v <= 0) return { error: '이어쓰기 형식 버전이 없습니다' };
+    if (v > VERSION) return { error: '이 파일은 v' + v + ' 형식입니다 — 최신 HTML 로 열어 주세요' };
+    var payload = {
+      summary: o.summary && typeof o.summary === 'object' ? C.summaryFromObj(o.summary) : null,
+      status: o.status && typeof o.status === 'object' ? C.statusFromObj(o.status) : null,
+      situation: o.situation && typeof o.situation === 'object' ? C.situationFromObj(o.situation) : null,
+      source: C.str(o.source),
+      sourceVersion: C.str(o.sourceVersion),
+      createdAt: C.str(o.createdAt)
+    };
+    if (!payload.summary && !payload.status && !payload.situation) {
+      return { error: '이어쓸 내용이 없습니다 (선박결산·선박현황·상황지도 모두 비어 있음)' };
+    }
+    return { payload: payload, parts: partsOf(payload) };
+  }
+
+  function partsOf(p) {
+    var out = [];
+    if (p.summary) out.push('summary');
+    if (p.status) out.push('status');
+    if (p.situation) out.push('situation');
+    return out;
+  }
+
+  /** 붙여넣은 글(이어쓰기 코드 또는 .json 파일 내용) → {payload} 또는 {error} */
+  function parse(text) {
+    if (text === null || text === undefined || !String(text).trim()) {
+      return { error: '붙여넣은 내용이 없습니다' };
+    }
+    // 다른 앱에서 저장한 .json 은 앞에 BOM 이 붙을 수 있다.
+    var s = String(text).replace(/^\uFEFF/, '');
+    var idx = s.indexOf(PREFIX);
+    var json;
+    if (idx >= 0) {
+      // 코드 뒤에 다른 글(카톡 대화)이 붙어 있으면 Base64Url 글자가 이어지는 데까지만 읽는다.
+      var rest = s.substring(idx + PREFIX.length);
+      var match = rest.match(/[A-Za-z0-9_\-+\/=]+/);
+      var body = match ? match[0] : '';
+      if (!body) return { error: '이어쓰기 코드가 비어 있습니다' };
+      var bytes = B.base64UrlDecode(body);
+      if (!bytes || !bytes.length) return { error: '이어쓰기 코드를 읽지 못했습니다 — 복사가 잘렸는지 확인해 주세요' };
+      var raw = B.gunzip(bytes);
+      if (!raw) return { error: '이어쓰기 코드를 풀지 못했습니다 — 손상되었거나 다른 형식입니다' };
+      json = B.utf8Decode(raw);
+    } else if (/^\s*\{/.test(s)) {
+      json = s.trim();
+    } else {
+      return { error: '이어쓰기 코드나 .json 파일 내용이 아닙니다' };
+    }
+    var o;
+    try { o = JSON.parse(json); } catch (e) { return { error: '이어쓰기 내용을 읽지 못했습니다 (JSON 오류)' }; }
+    return fromObj(o);
+  }
+
+  /* -------------------------------------------------------------------- 개수 */
+  function oneText(s) { return C.str(s).trim() ? 1 : 0; }
+  function oneNum(n) { return C.int(n) > 0 ? 1 : 0; }
+
+  function summaryFilledCount(f) {
+    var n = 0;
+    n += oneText(f.divisionDay) + oneText(f.divisionNight);
+    n += oneText(f.brigadeDay) + oneText(f.brigadeNight);
+    n += oneText(f.battalionDay) + oneText(f.battalionNight);
+    n += oneText(f.todayReturn) + oneText(f.tomorrowDepart);
+    n += oneText(f.nightDrill) + oneText(f.nightOperation);
+    n += oneNum(f.manageConfirmedManual) + oneNum(f.manageIdentifiedManual);
+    n += oneNum(f.backConfirmedManual) + oneNum(f.backIdentifiedManual) + oneNum(f.backNoTrackingManual);
+    n += oneNum(f.activeConfirmedManual) + oneNum(f.activeIdentifiedManual);
+    n += oneNum(f.activeNoTrackingManual) + oneNum(f.activeInterestManual);
+    n += oneNum(f.awayConfirmed) + oneNum(f.awayIdentified) + oneNum(f.lostTargets);
+    f.platoons.forEach(function (p) {
+      n += oneNum(p.manageConfirmed) + oneNum(p.manageIdentified);
+      n += oneNum(p.backConfirmed) + oneNum(p.backIdentified) + oneNum(p.backNoTracking);
+      n += oneNum(p.activeConfirmed) + oneNum(p.activeIdentified);
+      n += oneNum(p.activeNoTracking) + oneNum(p.activeInterest);
+    });
+    f.rsList.forEach(function (r) { n += oneNum(r.confirmed) + oneNum(r.identified); });
+    f.stations.forEach(function (s) { n += oneNum(s.count); });
+    [f.borderShips, f.weatherItems, f.operationElements].forEach(function (list) {
+      list.forEach(function (v) { if (C.str(v).trim()) n++; });
+    });
+    return n;
+  }
+
+  function statusFilledCount(f) {
+    var n = 0;
+    f.platoons.forEach(function (p) {
+      n += oneNum(p.backConfirmed) + oneNum(p.backIdentified);
+      n += oneNum(p.activeConfirmed) + oneNum(p.activeIdentified);
+    });
+    f.stations.forEach(function (s) { n += oneNum(s.count); });
+    n += oneNum(f.awayIdentified) + oneNum(f.nightFishing);
+    return n;
+  }
+
+  function counts(p) {
+    return {
+      summary: p.summary ? summaryFilledCount(p.summary) : 0,
+      status: p.status ? statusFilledCount(p.status) : 0,
+      situation: p.situation ? p.situation.reports.length : 0
+    };
+  }
+
+  /* -------------------------------------------------------------------- 병합 */
+  function keepStr(cur, inc) { return C.str(cur).trim() ? cur : inc; }
+  function keepNum(cur, inc) { return C.int(cur) > 0 ? C.int(cur) : C.int(inc); }
+
+  function mergeRows(curList, incList, fields, make) {
+    var list = curList.slice();
+    incList.forEach(function (from) {
+      var name = C.str(from.name).trim();
+      if (!name) return;
+      var idx = -1, i;
+      for (i = 0; i < list.length; i++) if (C.str(list[i].name).trim() === name) { idx = i; break; }
+      if (idx < 0) {
+        var copy = C.clone(from);
+        copy.name = name;
+        list.push(copy);
+      } else {
+        var into = list[idx];
+        var merged = make(into);
+        fields.forEach(function (k) { merged[k] = keepNum(into[k], from[k]); });
+        merged.name = into.name;
+        list[idx] = merged;
+      }
+    });
+    return list;
+  }
+
+  function unionStrings(cur, inc) {
+    var out = cur.slice(), have = {};
+    cur.forEach(function (v) { have[C.str(v).trim()] = true; });
+    inc.forEach(function (v) {
+      var t = C.str(v).trim();
+      if (t && !have[t]) { have[t] = true; out.push(v); }
+    });
+    return out;
+  }
+
+  function mergeSummary(cur, inc) {
+    return {
+      divisionDay: keepStr(cur.divisionDay, inc.divisionDay),
+      divisionNight: keepStr(cur.divisionNight, inc.divisionNight),
+      brigadeDay: keepStr(cur.brigadeDay, inc.brigadeDay),
+      brigadeNight: keepStr(cur.brigadeNight, inc.brigadeNight),
+      battalionDay: keepStr(cur.battalionDay, inc.battalionDay),
+      battalionNight: keepStr(cur.battalionNight, inc.battalionNight),
+      autoTotals: cur.autoTotals !== false,
+      manageConfirmedManual: keepNum(cur.manageConfirmedManual, inc.manageConfirmedManual),
+      manageIdentifiedManual: keepNum(cur.manageIdentifiedManual, inc.manageIdentifiedManual),
+      backConfirmedManual: keepNum(cur.backConfirmedManual, inc.backConfirmedManual),
+      backIdentifiedManual: keepNum(cur.backIdentifiedManual, inc.backIdentifiedManual),
+      backNoTrackingManual: keepNum(cur.backNoTrackingManual, inc.backNoTrackingManual),
+      activeConfirmedManual: keepNum(cur.activeConfirmedManual, inc.activeConfirmedManual),
+      activeIdentifiedManual: keepNum(cur.activeIdentifiedManual, inc.activeIdentifiedManual),
+      activeNoTrackingManual: keepNum(cur.activeNoTrackingManual, inc.activeNoTrackingManual),
+      activeInterestManual: keepNum(cur.activeInterestManual, inc.activeInterestManual),
+      platoons: mergeRows(cur.platoons, inc.platoons,
+        ['manageConfirmed', 'manageIdentified', 'backConfirmed', 'backIdentified', 'backNoTracking',
+          'activeConfirmed', 'activeIdentified', 'activeNoTracking', 'activeInterest'], C.blankPlatoon),
+      awayConfirmed: keepNum(cur.awayConfirmed, inc.awayConfirmed),
+      awayIdentified: keepNum(cur.awayIdentified, inc.awayIdentified),
+      rsList: mergeRows(cur.rsList, inc.rsList, ['confirmed', 'identified'], C.blankRs),
+      lostTargets: keepNum(cur.lostTargets, inc.lostTargets),
+      stations: mergeRows(cur.stations, inc.stations, ['count'], C.blankStation),
+      borderShips: unionStrings(cur.borderShips, inc.borderShips),
+      weatherItems: unionStrings(cur.weatherItems, inc.weatherItems),
+      operationElements: unionStrings(cur.operationElements, inc.operationElements),
+      todayReturn: keepStr(cur.todayReturn, inc.todayReturn),
+      tomorrowDepart: keepStr(cur.tomorrowDepart, inc.tomorrowDepart),
+      nightDrill: keepStr(cur.nightDrill, inc.nightDrill),
+      nightOperation: keepStr(cur.nightOperation, inc.nightOperation)
+    };
+  }
+
+  function mergeStatus(cur, inc) {
+    return {
+      time: keepStr(cur.time, inc.time),
+      platoons: mergeRows(cur.platoons, inc.platoons,
+        ['backConfirmed', 'backIdentified', 'activeConfirmed', 'activeIdentified'], C.blankPltStatus),
+      stations: mergeRows(cur.stations, inc.stations, ['count'], C.blankStation),
+      awayIdentified: keepNum(cur.awayIdentified, inc.awayIdentified),
+      nightFishing: keepNum(cur.nightFishing, inc.nightFishing)
+    };
+  }
+
+  function reportKey(r) {
+    return C.str(r.track).trim() + '|' + C.int(r.minuteOfDay) + '|' + C.str(r.mgrs).trim();
+  }
+
+  function mergeSituation(cur, inc) {
+    var reports = cur.reports.slice(), have = {}, id = 1;
+    cur.reports.forEach(function (r) {
+      have[reportKey(r)] = true;
+      if (C.int(r.id) >= id) id = C.int(r.id) + 1;
+    });
+    inc.reports.forEach(function (r) {
+      var key = reportKey(r);
+      if (have[key]) return;
+      have[key] = true;
+      var copy = C.clone(r);
+      copy.id = id++;
+      reports.push(copy);
+    });
+    return {
+      reports: reports,
+      selected: keepStr(cur.selected, inc.selected),
+      labelsOn: cur.labelsOn !== false
+    };
+  }
+
+  /** 받은 내용을 지금 입력에 적용한다 — mode: 'overwrite' | 'merge' */
+  function applyImport(current, payload, mode) {
+    var merge = mode === 'merge';
+    return {
+      summary: payload.summary ? (merge ? mergeSummary(current.summary, payload.summary) : payload.summary) : current.summary,
+      status: payload.status ? (merge ? mergeStatus(current.status, payload.status) : payload.status) : current.status,
+      situation: payload.situation ? (merge ? mergeSituation(current.situation, payload.situation) : payload.situation) : current.situation
+    };
+  }
+
+  global.ShipHandoff = {
+    PREFIX: PREFIX,
+    FORMAT: FORMAT,
+    VERSION: VERSION,
+    nowIso: nowIso,
+    envelope: envelope,
+    toJson: toJson,
+    code: code,
+    fromObj: fromObj,
+    parse: parse,
+    counts: counts,
+    summaryFilledCount: summaryFilledCount,
+    statusFilledCount: statusFilledCount,
+    mergeSummary: mergeSummary,
+    mergeStatus: mergeStatus,
+    mergeSituation: mergeSituation,
+    applyImport: applyImport
+  };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 
 </script>
@@ -5605,6 +6461,283 @@ pre.reporttext {
     });
   }
 
+  /* ---------------------------------------------------------------- 이어쓰기 */
+  var H = window.ShipHandoff;
+  var APP_VERSION = '1.8';
+  var hSelected = { summary: true, status: true, situation: true };
+
+  function handoffSelectedCount() {
+    return (hSelected.summary ? 1 : 0) + (hSelected.status ? 1 : 0) + (hSelected.situation ? 1 : 0);
+  }
+
+  function handoffPayload() {
+    return {
+      createdAt: H.nowIso(),
+      source: 'web',
+      sourceVersion: APP_VERSION,
+      summary: hSelected.summary ? state.summary : null,
+      status: hSelected.status ? state.status : null,
+      situation: hSelected.situation ? state.situation : null
+    };
+  }
+
+  function handoffFileName() {
+    var d = new Date();
+    function p(n) { return (n < 10 ? '0' : '') + n; }
+    return '선박현황_이어쓰기_' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) +
+      '_' + p(d.getHours()) + p(d.getMinutes()) + '.json';
+  }
+
+  function downloadText(text, name) {
+    var blob = new Blob([text], { type: 'application/json' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () {
+      if (a.parentNode) a.parentNode.removeChild(a);
+      URL.revokeObjectURL(url);
+    }, 800);
+  }
+
+  function shareHandoffCode(code) {
+    if (navigator.share) {
+      navigator.share({ title: '선박 현황 이어쓰기', text: code }).catch(function () { });
+    } else {
+      copyText(code, function (ok) {
+        toast(ok ? '공유를 지원하지 않아 클립보드에 복사했습니다' : '공유를 지원하지 않습니다');
+      });
+    }
+  }
+
+  function shareHandoffFile(json) {
+    var name = handoffFileName();
+    var file = null;
+    try { file = new File([json], name, { type: 'application/json' }); } catch (err) { file = null; }
+    if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+      navigator.share({ files: [file], title: '선박 현황 이어쓰기' }).catch(function () { });
+    } else {
+      downloadText(json, name);
+      toast('파일 공유를 지원하지 않아 내려받기로 저장했습니다');
+    }
+  }
+
+  function handoffSourceText(p) {
+    var from = p.source === 'android' ? '안드로이드 앱'
+      : (p.source === 'web' ? '아이폰·웹 HTML' : '보낸 곳 미상');
+    var ver = p.sourceVersion ? ' v' + p.sourceVersion : '';
+    var when = p.createdAt ? ' · ' + p.createdAt.substring(0, 16).replace('T', ' ') : '';
+    return from + ver + when;
+  }
+
+  function applyHandoff(payload, mode) {
+    if (!payload) return;
+    var out = H.applyImport(
+      { summary: state.summary, status: state.status, situation: state.situation },
+      payload, mode);
+    state.summary = out.summary;
+    state.status = out.status;
+    state.situation = out.situation;
+    state.situation.labelsOn = true;
+    saveNow();
+    closeModal();
+    renderSummary();
+    renderStatus();
+    refreshMap();
+    toast(mode === 'merge' ? '이어쓰기 적용 — 빈 칸만 채웠습니다' : '이어쓰기 적용 — 받은 내용으로 바꿨습니다');
+  }
+
+  function openHandoff() {
+    var body = document.createElement('div');
+    var parsed = null;
+    var mode = 'merge';
+
+    /* ── 내보내기 */
+    var sec1 = e('div', 'hsec');
+    sec1.appendChild(e('b', '', '내보내기'));
+    sec1.appendChild(e('span', '', '보낼 내용을 고르고 코드나 파일로'));
+    body.appendChild(sec1);
+
+    var note = e('p', 'hnote', '');
+    var chips = e('div', 'hchips');
+    var chipNodes = {};
+    var chipDefs = [['summary', '선박결산'], ['status', '선박현황'], ['situation', '상황지도']];
+
+    function paintChips() {
+      chipDefs.forEach(function (d) {
+        var n = chipNodes[d[0]];
+        n.className = 'hchip' + (hSelected[d[0]] ? ' on' : '');
+        n.textContent = (hSelected[d[0]] ? '✓ ' : '') + d[1];
+      });
+      note.textContent = handoffSelectedCount() === 3 ? '전체(결산+현황+상황지도)를 담습니다'
+        : (handoffSelectedCount() === 0 ? '보낼 양식을 하나 이상 고르세요' : '고른 양식만 담습니다');
+    }
+
+    chipDefs.forEach(function (d) {
+      var b = e('button', 'hchip', d[1]);
+      b.type = 'button';
+      b.onclick = function () { hSelected[d[0]] = !hSelected[d[0]]; paintChips(); };
+      chipNodes[d[0]] = b;
+      chips.appendChild(b);
+    });
+    body.appendChild(chips);
+    body.appendChild(note);
+
+    function needSelection() {
+      if (handoffSelectedCount() > 0) return true;
+      msg.textContent = '보낼 양식을 하나 이상 고르세요';
+      return false;
+    }
+
+    var row1 = e('div', 'mbtnrow');
+    row1.appendChild(button('코드 복사', 'mbtn', function () {
+      if (!needSelection()) return;
+      var code = H.code(handoffPayload());
+      copyText(code, function (ok) {
+        toast(ok ? '이어쓰기 코드를 복사했습니다 — 카톡에 붙여넣으세요' : '복사하지 못했습니다 — 미리보기에서 길게 눌러 복사하세요');
+      });
+    }));
+    row1.appendChild(button('코드 공유', 'mbtn', function () {
+      if (!needSelection()) return;
+      shareHandoffCode(H.code(handoffPayload()));
+    }));
+    body.appendChild(row1);
+
+    var row2 = e('div', 'mbtnrow');
+    row2.appendChild(button('파일 저장(.json)', 'mbtn', function () {
+      if (!needSelection()) return;
+      downloadText(H.toJson(handoffPayload(), true), handoffFileName());
+      toast('이어쓰기 파일을 저장했습니다');
+    }));
+    row2.appendChild(button('파일 공유', 'mbtn', function () {
+      if (!needSelection()) return;
+      shareHandoffFile(H.toJson(handoffPayload(), true));
+    }));
+    body.appendChild(row2);
+    paintChips();
+
+    /* ── 불러오기 */
+    var sec2 = e('div', 'hsec');
+    sec2.appendChild(e('b', '', '불러오기'));
+    sec2.appendChild(e('span', '', '받은 코드를 붙여넣거나 .json 파일을 고르세요'));
+    body.appendChild(sec2);
+
+    var ta = e('textarea', 'hcode');
+    ta.placeholder = '[선박현황이어쓰기:v1]… 코드를 붙여넣거나 아래 [파일 선택]을 누르세요';
+    ta.setAttribute('autocapitalize', 'off');
+    ta.setAttribute('autocorrect', 'off');
+    ta.setAttribute('spellcheck', 'false');
+    body.appendChild(ta);
+
+    var fileInput = e('input');
+    fileInput.type = 'file';
+    fileInput.accept = '.json,application/json,text/plain,text/*';
+    fileInput.style.display = 'none';
+    body.appendChild(fileInput);
+
+    var msg = e('div', 'mmsg', '');
+    var prevBox = e('div', 'hprev');
+    prevBox.style.display = 'none';
+
+    function paintPreview() {
+      prevBox.innerHTML = '';
+      var c = H.counts(parsed);
+      var bits = [];
+      if (parsed.summary) bits.push('선박결산 입력 항목 ' + c.summary + '개');
+      if (parsed.status) bits.push('선박현황 ' + c.status + '개');
+      if (parsed.situation) bits.push('상황지도 ' + c.situation + '건');
+      prevBox.appendChild(e('div', 'hcount', '받은 내용 — ' + bits.join(' · ')));
+      prevBox.appendChild(e('div', 'hsrc', handoffSourceText(parsed)));
+
+      [['merge', '빈 칸만 채우기(병합)', '내가 쓴 값은 두고 비어 있는 칸만 채웁니다'],
+        ['overwrite', '전체 덮어쓰기', '지금 입력을 모두 지우고 받은 내용으로 바꿉니다']
+      ].forEach(function (d) {
+        var lab = e('label', 'hmode');
+        var inp = e('input');
+        inp.type = 'radio';
+        inp.name = 'hmode';
+        inp.checked = mode === d[0];
+        inp.onchange = function () {
+          mode = d[0];
+          paintPreview();
+        };
+        var box = e('div');
+        box.appendChild(e('b', '', d[1]));
+        box.appendChild(e('span', '', d[2]));
+        lab.appendChild(inp);
+        lab.appendChild(box);
+        prevBox.appendChild(lab);
+      });
+
+      var act = e('div', 'mact');
+      act.appendChild(button('취소', '', function () {
+        parsed = null;
+        prevBox.style.display = 'none';
+      }));
+      act.appendChild(button(mode === 'merge' ? '빈 칸만 채우기 적용' : '전체 덮어쓰기 적용', 'primary', function () {
+        if (!parsed) return;
+        applyHandoff(parsed, mode);
+      }));
+      prevBox.appendChild(act);
+    }
+
+    function doPreview() {
+      var r = H.parse(ta.value);
+      if (r.error) {
+        parsed = null;
+        prevBox.style.display = 'none';
+        msg.textContent = r.error;
+        return;
+      }
+      parsed = r.payload;
+      msg.textContent = '';
+      paintPreview();
+      prevBox.style.display = 'block';
+      try { prevBox.scrollIntoView({ block: 'nearest' }); } catch (err) { }
+    }
+
+    var row3 = e('div', 'mbtnrow');
+    row3.appendChild(button('붙여넣기', 'mbtn gray', function () {
+      readClipboard(function (text) {
+        if (text === null) {
+          msg.textContent = '브라우저가 클립보드 읽기를 막았습니다 — 입력칸을 길게 눌러 [붙여넣기]하세요';
+          ta.focus();
+          return;
+        }
+        if (!text.trim()) { msg.textContent = '클립보드가 비어 있습니다'; return; }
+        ta.value = text;
+        doPreview();
+      });
+    }));
+    row3.appendChild(button('파일 선택', 'mbtn gray', function () { fileInput.click(); }));
+    row3.appendChild(button('미리보기', 'mbtn', doPreview));
+    body.appendChild(row3);
+    body.appendChild(msg);
+    body.appendChild(prevBox);
+
+    fileInput.onchange = function () {
+      var f = fileInput.files && fileInput.files[0];
+      if (!f) return;
+      var reader = new FileReader();
+      reader.onload = function () {
+        ta.value = String(reader.result || '');
+        doPreview();
+      };
+      reader.onerror = function () { msg.textContent = '파일을 읽지 못했습니다'; };
+      reader.readAsText(f, 'utf-8');
+    };
+
+    openModal({
+      title: '⇄ 이어쓰기',
+      desc: '서버 없이 A가 쓴 내용을 B가 이어 씁니다. 코드는 카톡에 붙여넣기 좋게 한 덩어리입니다.',
+      body: body,
+      buttons: [{ label: '닫기', cls: '', onClick: closeModal }]
+    });
+  }
+
   /* ---------------------------------------------------------------- 연결 */
   function bind() {
     var tabs = document.querySelectorAll('.tab');
@@ -5615,6 +6748,7 @@ pre.reporttext {
     }
 
     $('resetBtn').onclick = openReset;
+    $('handoffBtn').onclick = openHandoff;
     $('previewBtn').onclick = openPreview;
     $('copyBtn').onclick = function () {
       copyText(currentReportText(), function (ok) {
@@ -5707,7 +6841,22 @@ pre.reporttext {
   window.ShipApp = {
     state: function () { return state; },
     makeReportImage: makeReportImage,
-    refreshMap: refreshMap
+    refreshMap: refreshMap,
+    setState: function (fn) {
+      if (fn) fn(state);
+      saveNow();
+      renderSummary();
+      renderStatus();
+      refreshMap();
+    },
+    openHandoff: openHandoff,
+    applyHandoff: applyHandoff,
+    handoffCode: function () { return H.code(handoffPayload()); },
+    handoffSelect: function (parts) {
+      hSelected.summary = !!parts.summary;
+      hSelected.status = !!parts.status;
+      hSelected.situation = !!parts.situation;
+    }
   };
 
   if (document.readyState === 'loading') {
